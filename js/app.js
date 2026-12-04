@@ -11,10 +11,10 @@ import {
 import * as P from './player.js';
 
 // 設定画面に表示する版。公開した更新が端末に届いたかを見分けるために使う
-const VERSION = '1.3';
+const VERSION = '1.4';
 
 const ui = {
-  busy: false, // 取り込み中か（この間は自動更新のための再読み込みをしない）
+  busy: 0, // 実行中の取り込みの数（この間は自動更新のための再読み込みをしない）
   tab: 'library',
   folder: 'all', // 'all' | 'none' | フォルダID
   query: '',
@@ -200,16 +200,17 @@ const openImport = () => $('#file-input').click();
 async function runImport(task) {
   toast('取り込み中…', { sticky: true });
   let r;
-  ui.busy = true;
+  // 取り込みが重なっても、すべて終わるまで「処理中」のままにする（件数で数える）
+  ui.busy++;
   try {
     r = await task((i, n, name) => toast(`取り込み中… ${i} / ${n}`, { sticky: true, sub: name }));
   } catch (e) {
-    ui.busy = false;
     if (e.name === 'AbortError') return toast('キャンセルしました');
     console.error(e);
     return toast('取り込めませんでした');
+  } finally {
+    ui.busy--;
   }
-  ui.busy = false;
   if (r.empty) return toast('動画が見つかりませんでした');
   const notes = [];
   if (r.dup) notes.push(`${r.dup}本は取り込み済み`);
@@ -278,7 +279,13 @@ async function folderFlow(ids) {
     if (!f) return false;
     target = f.id;
   }
-  await moveToFolder(ids, target);
+  try {
+    await moveToFolder(ids, target);
+  } catch (e) {
+    console.error(e);
+    toast('移動できませんでした');
+    return false;
+  }
   toast(target ? `「${folderName(target)}」へ移動しました` : '未分類に戻しました');
   return true;
 }
@@ -349,7 +356,10 @@ async function folderMenu() {
     if (name) renameFolder(f.id, name);
   } else if (r === 'delete') {
     const ok = await confirmSheet({ title: `「${f.name}」を削除しますか？`, sub: 'フォルダだけを削除します。中の動画は「未分類」に残ります。', ok: '削除', danger: true });
-    if (ok) { ui.folder = 'all'; deleteFolder(f.id); }
+    if (ok) {
+      ui.folder = 'all';
+      deleteFolder(f.id).catch((e) => { console.error(e); toast('削除できませんでした'); });
+    }
   }
 }
 
@@ -707,14 +717,28 @@ init()
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   const sw = navigator.serviceWorker;
-  // 新しい版が有効になったら、再生中・取り込み中でなければ読み込み直して画面にも反映する
-  const hadController = !!sw.controller;
+  // 新しい版が有効になったら読み込み直して画面にも反映する。
+  // ただし操作の途中（再生・取り込み・シートでの入力・複数選択・並べ替え）では待ち、区切りがついてから行う
+  let controller = sw.controller;
+  let pending = false;
   let reloaded = false;
-  sw.addEventListener('controllerchange', () => {
-    if (!hadController || reloaded || P.current() || ui.busy) return;
+  const idle = () => !P.current() && !ui.busy && !ui.selecting
+    && !$('#sheet').classList.contains('open') && !document.querySelector('.dragging');
+  const applyUpdate = () => {
+    if (!pending || reloaded || !idle()) return;
     reloaded = true;
     location.reload();
+  };
+  sw.addEventListener('controllerchange', () => {
+    // 初回インストールで管理下に入っただけなら、読み込み直す必要はない
+    const first = !controller;
+    controller = sw.controller;
+    if (first) return;
+    pending = true;
+    applyUpdate();
   });
+  setInterval(applyUpdate, 3000);
+  window.addEventListener('pageshow', applyUpdate);
   sw.register('sw.js', { updateViaCache: 'none' })
     .then((reg) => {
       // 開いたまま・戻ってきたときにも更新を確認する

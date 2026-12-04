@@ -262,19 +262,22 @@ export async function renameFolder(id, name) {
 
 // フォルダだけを削除し、中の動画は「未分類」に戻す
 export async function deleteFolder(id) {
+  const moved = [...state.videos.values()].filter((v) => v.folderId === id);
+  // 途中で中断されても「フォルダだけ消えて動画が取り残される」ことがないよう、まとめて保存する
+  await db.tx(['folders', 'videos'], (o) => {
+    o('folders').delete(id);
+    for (const v of moved) o('videos').put({ ...v, folderId: null });
+  });
   state.folders = state.folders.filter((f) => f.id !== id);
-  await db.del('folders', id);
-  for (const v of state.videos.values()) {
-    if (v.folderId === id) { v.folderId = null; await saveVideo(v); }
-  }
+  for (const v of moved) v.folderId = null;
   changed();
 }
 
 export async function moveToFolder(ids, folderId) {
-  for (const id of ids) {
-    const v = state.videos.get(id);
-    if (v && v.folderId !== folderId) { v.folderId = folderId; await saveVideo(v); }
-  }
+  const moved = ids.map((id) => state.videos.get(id)).filter((v) => v && v.folderId !== folderId);
+  // 全部移動するか、まったく移動しないかのどちらかにする
+  if (moved.length) await db.tx(['videos'], (o) => { for (const v of moved) o('videos').put({ ...v, folderId }); });
+  for (const v of moved) v.folderId = folderId;
   changed();
 }
 
