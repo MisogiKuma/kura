@@ -116,6 +116,17 @@ const sheetBody = $('#sheet-body');
 const scrim = $('#scrim');
 let activeDone = null;
 
+// 前面に出ている画面だけを操作できるようにする（キーボードのフォーカスが背後のボタンに残らないように）
+// シート表示中は全体を、プレーヤー表示中は一覧側を、プレーヤーを閉じている間はプレーヤー側を無効にする
+export function syncInert() {
+  const sheetOpen = !!activeDone;
+  const playerOpen = document.body.classList.contains('player-open');
+  $('#app').inert = sheetOpen || playerOpen;
+  $('#player').inert = sheetOpen || !playerOpen;
+}
+sheetEl.tabIndex = -1;
+syncInert();
+
 export function customSheet(build, { tall = false } = {}) {
   return new Promise((resolve) => {
     let result = null;
@@ -132,17 +143,24 @@ export function customSheet(build, { tall = false } = {}) {
     sheetBody.replaceChildren(root);
     sheetBody.scrollTop = 0;
     sheetEl.classList.toggle('tall', tall);
+    const opener = document.activeElement;
     build(root, done);
     activeDone = done;
+    syncInert();
     requestAnimationFrame(() => {
       sheetEl.classList.add('open');
       scrim.classList.add('open');
+      // 表示されてからでないとフォーカスできない。入力欄のあるシートは、このあと自分で入力欄へ移す
+      if (activeDone === done && !sheetEl.contains(document.activeElement)) sheetEl.focus({ preventScroll: true });
     });
     pushBack(() => {
       if (activeDone === done) activeDone = null;
       sheetEl.classList.remove('open');
       scrim.classList.remove('open');
       if (sheetEl.contains(document.activeElement)) document.activeElement.blur();
+      syncInert();
+      // 呼び出し元のボタンへフォーカスを戻す（入力欄には戻さない: 画面キーボードが開いてしまう）
+      if (opener?.matches?.('button') && opener.isConnected) opener.focus({ preventScroll: true });
       resolve(result);
     });
   });
@@ -207,7 +225,11 @@ if (window.visualViewport) {
   const lift = () => {
     const vv = window.visualViewport;
     const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-    document.documentElement.style.setProperty('--kb', `${kb}px`);
+    const st = document.documentElement.style;
+    st.setProperty('--kb', `${kb}px`);
+    // 中央ダイアログ（タブレット）用: 実際に見えている範囲の上端と高さ
+    st.setProperty('--vvt', `${vv.offsetTop}px`);
+    st.setProperty('--vvh', `${vv.height}px`);
   };
   window.visualViewport.addEventListener('resize', lift);
   window.visualViewport.addEventListener('scroll', lift);

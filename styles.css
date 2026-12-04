@@ -326,8 +326,9 @@ body.player-open #player.immersive { transition: none; }
 #player.immersive #p-full { color: var(--acc); }
 
 /* 縦持ちのまま横長の動画を全画面にするときは、プレーヤーごと90度回す（画面の向きロック中でも横向きで見られる）。
-   回転後は、端末の上端（カメラ側）が左、下端が右になる。 */
-@media (orientation: portrait) {
+   回転後は、端末の上端（カメラ側）が左、下端が右になる。
+   タブレットは本体を回すほうが自然なので、スマホ幅のときだけ行う。 */
+@media (orientation: portrait) and (max-width: 699px) {
   body.player-open #player.immersive.rot { inset: 0 auto auto 100vw; width: 100dvh; height: 100vw; transform-origin: top left; transform: rotate(90deg); transition: none; }
   #player.immersive.rot .stage-top { padding: calc(8px + var(--sar)) calc(12px + var(--sab)) 8px calc(12px + var(--sat)); }
   #player.immersive.rot .panel { padding: 48px calc(24px + var(--sab)) calc(14px + var(--sal)) calc(24px + var(--sat)); }
@@ -336,7 +337,7 @@ body.player-open #player.immersive { transition: none; }
 /* ---------- シート ---------- */
 #scrim { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.6); opacity: 0; pointer-events: none; transition: opacity 0.25s; }
 #scrim.open { opacity: 1; pointer-events: auto; }
-#sheet { position: fixed; left: 0; right: 0; bottom: var(--kb); z-index: 61; max-width: 560px; margin: 0 auto; max-height: calc(86dvh - var(--kb)); display: flex; flex-direction: column; background: var(--s1); border-radius: 22px 22px 0 0; transform: translateY(105%); visibility: hidden; transition: transform 0.32s var(--ease), visibility 0s 0.32s; }
+#sheet { outline: 0; position: fixed; left: 0; right: 0; bottom: var(--kb); z-index: 61; max-width: 560px; margin: 0 auto; max-height: calc(86dvh - var(--kb)); display: flex; flex-direction: column; background: var(--s1); border-radius: 22px 22px 0 0; transform: translateY(105%); visibility: hidden; transition: transform 0.32s var(--ease), visibility 0s 0.32s; }
 #sheet.open { transform: none; visibility: visible; transition: transform 0.32s var(--ease), visibility 0s; }
 #sheet.tall { height: calc(86dvh - var(--kb)); }
 .grab { flex: none; width: 36px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.2); margin: 10px auto 0; }
@@ -393,6 +394,56 @@ body.has-media #toast { bottom: calc(var(--tab-h) + var(--mini-h) + var(--sab) +
 @media (min-width: 700px) {
   .grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 28px 18px; }
   .rcard { width: 240px; }
+}
+
+/* ---------- タブレット（iPad など） ----------
+   画面が広いぶん、余白と見出しを大きくし、一覧は横に並ぶ本数を増やす。
+   高さの条件は、横持ちのスマホを巻き込まないためのもの。 */
+@media (min-width: 700px) and (min-height: 600px) {
+  :root { --pad: 32px; --wide: 1120px; }
+  /* 上部バーと下部の各バーを、本文と同じ幅にそろえる */
+  #topbar { padding-left: max(calc(var(--pad) + var(--sal)), calc((100% - var(--wide)) / 2 + var(--pad))); padding-right: max(calc(var(--pad) - 8px + var(--sar)), calc((100% - var(--wide)) / 2 + var(--pad) - 8px)); }
+  #mini { padding-left: max(calc(var(--pad) - 6px + var(--sal)), calc((100% - var(--wide)) / 2 + var(--pad) - 6px)); padding-right: max(calc(6px + var(--sar)), calc((100% - var(--wide)) / 2 + var(--pad) - 14px)); }
+  #selectbar { max-width: 620px; margin: 0 auto; }
+  #v-library { max-width: var(--wide); }
+  .view-head { padding: 26px 0 22px; }
+  .view-head h1, .pl-head h1 { font-size: 44px; }
+  .count { font-size: 24px; }
+  .lib-tools .search { max-width: 460px; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 34px 22px; }
+  .grid .vid h3 { font-size: 15px; }
+  .rcard { width: 280px; max-width: none; }
+  .hero { padding-top: 12vh; }
+  .hero h2 { font-size: 56px; }
+  .lead { font-size: 16px; }
+
+  /* シートは下からではなく、画面中央のダイアログにする */
+  #sheet { top: calc(var(--vvt, 0px) + var(--vvh, 100dvh) / 2); bottom: auto; max-height: min(calc(var(--vvh, 100dvh) - 48px), 720px); border-radius: 22px; opacity: 0; transform: translateY(calc(-50% + 14px)); transition: transform 0.26s var(--ease), opacity 0.2s, visibility 0s 0.26s; }
+  #sheet.open { opacity: 1; transform: translateY(-50%); transition: transform 0.26s var(--ease), opacity 0.2s, visibility 0s; }
+  #sheet.tall { height: min(calc(var(--vvh, 100dvh) - 48px), 720px); }
+  #sheet-body { padding-bottom: 20px; }
+  .grab { display: none; }
+  .sh-head { padding-top: 24px; }
+}
+
+/* 横長のタブレット: リスト表示を2列に、再生画面は「映像 + 右側の操作パネル」に分ける */
+@media (min-width: 960px) and (min-height: 600px) {
+  .rows { display: grid; grid-template-columns: 1fr 1fr; column-gap: 44px; }
+  .rows .vid { min-width: 0; border-top: 1px solid var(--line); }
+  .rows > :not(.vid) { grid-column: 1 / -1; }
+
+  #player:not(.immersive) { flex-direction: row; }
+  #player:not(.immersive) .stage { flex: 1; min-width: 0; width: auto; height: 100%; max-height: none; aspect-ratio: auto; }
+  #player:not(.immersive) .panel { flex: none; width: 400px; padding: 30px calc(28px + var(--sar)) calc(28px + var(--sab)) 28px; border-left: 1px solid var(--line); }
+}
+
+/* マウスやトラックパッドをつないだとき */
+@media (any-hover: hover) {
+  .ib:hover { background: rgba(255, 255, 255, 0.07); }
+  .chip:not(.on):hover, .tool:hover, .opt:hover { color: var(--tx); }
+  .sh-item:hover, .sel-actions button:hover { background: var(--s2); }
+  .vid:hover .thumb, .rcard:hover .thumb { opacity: 0.86; }
+  .plrow:hover b, #queue .row:hover b, .pl-items .row:hover b { color: var(--acc); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; }

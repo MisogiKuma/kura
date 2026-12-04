@@ -11,7 +11,7 @@ import {
 import * as P from './player.js';
 
 // 設定画面に表示する版。公開した更新が端末に届いたかを見分けるために使う
-const VERSION = '1.4';
+const VERSION = '1.5';
 
 const ui = {
   busy: 0, // 実行中の取り込みの数（この間は自動更新のための再読み込みをしない）

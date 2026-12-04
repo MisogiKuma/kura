@@ -1,6 +1,6 @@
 // オフラインでも起動できるようにアプリ本体をキャッシュする。動画はここを通らない（IndexedDBから直接再生）。
 const PREFIX = 'kura-shell-';
-const CACHE = `${PREFIX}v4`;
+const CACHE = `${PREFIX}v5`;
 const SHELL = [
   './',
   'index.html',

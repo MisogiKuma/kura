@@ -1,7 +1,7 @@
 // プレーヤー本体。<video> と <audio> の2つを持ち、「音声のみ」のときは <audio> で同じファイルを鳴らす。
 // スマホのブラウザは画面を離れると <video> を止めるが、<audio> はバックグラウンドでも鳴り続けるため。
 import { state, on, emit, getMedia, patchVideo, thumbDataURL, folderName } from './store.js';
-import { $, esc, fmtTime, icon, toast, pushBack, goBack, actionSheet } from './ui.js';
+import { $, esc, fmtTime, icon, toast, pushBack, goBack, actionSheet, syncInert } from './ui.js';
 
 const video = $('#video');
 const audio = $('#audio');
@@ -482,10 +482,12 @@ export function expand() {
   if (S.open) return;
   S.open = true;
   document.body.classList.add('player-open');
+  syncInert();
   showChrome();
   pushBack(() => {
     S.open = false;
     document.body.classList.remove('player-open');
+    syncInert();
     root.classList.remove('immersive', 'chrome-hidden');
     emit('player-closed');
   });
@@ -494,7 +496,8 @@ export function expand() {
 /* ---------- 横向き時のコントロール表示 ---------- */
 
 const landscape = window.matchMedia('(orientation: landscape) and (max-height: 560px)');
-const portrait = window.matchMedia('(orientation: portrait)');
+// 回転表示はスマホ幅のときだけ（styles.css の .rot の条件と合わせる）
+const portrait = window.matchMedia('(orientation: portrait) and (max-width: 699px)');
 // コントロールを映像に重ねる表示（横持ち、または全画面）か
 const overlay = () => landscape.matches || root.classList.contains('immersive');
 // 再生中の動画が横長か（音声のみのときは回転させない）
@@ -517,9 +520,13 @@ function showChrome() {
   root.classList.remove('chrome-hidden');
   clearTimeout(chromeTimer);
   chromeTimer = setTimeout(() => {
-    if (overlay() && !el().paused && !S.scrub) root.classList.add('chrome-hidden');
+    // キーボードで選択中のボタンがあるうちは隠さない（見えないボタンを押してしまわないように）
+    if (overlay() && !el().paused && !S.scrub && !root.querySelector(':focus-visible')) root.classList.add('chrome-hidden');
   }, 3500);
 }
+root.addEventListener('focusin', (e) => { if (e.target.matches?.(':focus-visible')) showChrome(); });
+// トラックパッドやマウスを動かしたときも表示する
+root.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') showChrome(); });
 root.addEventListener('pointerdown', () => { if (!root.classList.contains('chrome-hidden')) showChrome(); }, true);
 
 /* ---------- 操作 ---------- */
@@ -582,6 +589,23 @@ seek.addEventListener('keydown', (e) => {
 });
 
 $('#p-play').addEventListener('click', toggle);
+// キーボードをつないだとき（iPad など）: スペースで再生/一時停止、←→で10秒移動、Fで全画面
+document.addEventListener('keydown', (e) => {
+  if (!S.open || !S.id || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return;
+  if ($('#sheet').classList.contains('open')) return;
+  const t = e.target;
+  // 入力欄やボタンにフォーカスがあるときは、その要素本来の動きを優先する
+  if (t.closest?.('input, textarea, select, [contenteditable], #seek')) return;
+  // 切り替え系は押しっぱなしで繰り返さない（←→の長押しは連続で移動する）
+  const once = !e.repeat;
+  if (e.key === ' ' || e.key === 'k') { if (e.key === ' ' && t.closest?.('button')) return; if (once) toggle(); }
+  else if (e.key === 'ArrowLeft') seekBy(-10);
+  else if (e.key === 'ArrowRight') seekBy(10);
+  else if (e.key === 'f') { if (once) isFullscreen() ? exitFullscreen() : enterFullscreen(); }
+  else return;
+  e.preventDefault();
+  showChrome();
+});
 $('#p-prev').addEventListener('click', prev);
 $('#p-next').addEventListener('click', () => next());
 $('#p-back').addEventListener('click', () => seekBy(-10));
