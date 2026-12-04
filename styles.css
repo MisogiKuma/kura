@@ -282,6 +282,13 @@ body:not(.player-open) #player { pointer-events: none; }
 #queue .row + .row { border-top: 1px solid var(--line); }
 #queue .row.now b, #queue .row.now small { color: var(--acc); }
 
+/* 速度ボタン: 速度の一覧を出せない全画面・横向きのときだけ映像の上に表示する */
+/* 見た目は36px、タップ領域は隣のボタンと同じ44px（上下の透明な枠ぶん） */
+.speed-pill { display: none; height: 44px; min-width: 58px; margin-right: 4px; padding: 0 12px; border: solid transparent; border-width: 4px 0; border-radius: 22px; background: rgba(0, 0, 0, 0.45); background-clip: padding-box; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.speed-pill.on { color: var(--acc); box-shadow: inset 0 0 0 1px var(--acc); }
+.speed-pill:active { background: rgba(255, 255, 255, 0.18); }
+#player.immersive .speed-pill { display: block; }
+
 /* 横向き: 映像を全面に、コントロールは重ねて表示 */
 @media (orientation: landscape) and (max-height: 560px) {
   #player { padding-top: 0; background: #000; }
@@ -292,6 +299,7 @@ body:not(.player-open) #player { pointer-events: none; }
   .panel > * { max-width: none; }
   .np h2 { font-size: 16px; -webkit-line-clamp: 1; }
   .np p, .queue, .opts { display: none; }
+  .speed-pill { display: block; }
   .seekrow { margin-top: 6px; }
   .transport { justify-content: center; gap: 22px; margin-top: 0; }
   .transport .ib { width: 44px; height: 44px; }

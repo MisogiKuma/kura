@@ -8,6 +8,8 @@ const audio = $('#audio');
 const root = $('#player');
 const stage = $('#stage');
 const seek = $('#seek');
+// 更新直後は古いHTMLがキャッシュから返ることがあるので、後から追加したボタンは無くても動くようにする
+const speedBtn = $('#p-speed');
 
 const S = {
   queue: [], // 再生順の動画ID
@@ -377,6 +379,16 @@ if ('mediaSession' in navigator) {
 
 /* ---------- 画面の更新 ---------- */
 
+// ボタンで切り替える順（標準から速い方へ進み、最後に遅い速度を回って標準へ戻る）
+const RATES = [1, 1.25, 1.5, 1.75, 2, 0.5, 0.75];
+const rateLabel = () => `${S.rate.toFixed(S.rate % 1 && (S.rate * 10) % 1 ? 2 : 1)}×`;
+
+function setRate(r) {
+  S.rate = r;
+  for (const m of [video, audio]) { m.defaultPlaybackRate = r; m.playbackRate = r; }
+  updateUI();
+}
+
 const REPEAT_LABEL = { off: 'リピート', all: '全体リピート', one: '1本リピート' };
 
 function updateUI() {
@@ -408,7 +420,12 @@ function updateUI() {
   syncOrientation();
   $('#o-audio').classList.toggle('on', S.mode === 'audio');
   $('#o-speed').classList.toggle('on', S.rate !== 1);
-  $('#o-speed span').textContent = `${S.rate.toFixed(S.rate % 1 && (S.rate * 10) % 1 ? 2 : 1)}×`;
+  $('#o-speed span').textContent = rateLabel();
+  if (speedBtn) {
+    speedBtn.textContent = rateLabel();
+    speedBtn.classList.toggle('on', S.rate !== 1);
+    speedBtn.setAttribute('aria-label', `再生速度 ${S.rate}倍、押して切り替え`);
+  }
   $('#o-repeat').classList.toggle('on', S.repeat !== 'off');
   $('#o-repeat span').textContent = REPEAT_LABEL[S.repeat];
   $('#o-shuffle').classList.toggle('on', S.shuffle);
@@ -582,12 +599,16 @@ $('#o-audio').addEventListener('click', toggleAudioOnly);
 $('#o-speed').addEventListener('click', async () => {
   const r = await actionSheet({
     title: '再生速度',
-    items: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((x) => ({ label: x === 1 ? '標準 (1.0×)' : `${x}×`, value: x, on: x === S.rate })),
+    items: [...RATES].sort((a, b) => a - b).map((x) => ({ label: x === 1 ? '標準 (1.0×)' : `${x}×`, value: x, on: x === S.rate })),
   });
-  if (!r) return;
-  S.rate = r;
-  for (const m of [video, audio]) { m.defaultPlaybackRate = r; m.playbackRate = r; }
-  updateUI();
+  if (r) setRate(r);
+});
+
+// 全画面・横向きでは、映像の上のボタンを押すたびに速度を順に切り替える（シートを開かずに済む）
+speedBtn?.addEventListener('click', () => {
+  const i = RATES.indexOf(S.rate);
+  setRate(RATES[(i + 1) % RATES.length]);
+  flash(rateLabel());
 });
 
 $('#o-repeat').addEventListener('click', () => {
