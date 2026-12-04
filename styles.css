@@ -300,6 +300,31 @@ body:not(.player-open) #player { pointer-events: none; }
   #player.chrome-hidden .panel, #player.chrome-hidden .stage-top { opacity: 0; pointer-events: none; }
 }
 
+/* 全画面: 向きに関係なく映像を全面に広げ、コントロールを重ねる */
+#player.immersive { padding-top: 0; background: #000; }
+body.player-open #player.immersive { transition: none; }
+#player.immersive .stage { position: absolute; inset: 0; height: 100%; max-height: none; aspect-ratio: auto; }
+#player.immersive .stage-top { padding: calc(8px + var(--sat)) calc(12px + var(--sar)) 8px calc(12px + var(--sal)); }
+#player.immersive .panel { position: absolute; left: 0; right: 0; bottom: 0; flex: none; overflow: visible; padding: 48px calc(24px + var(--sar)) calc(14px + var(--sab)) calc(24px + var(--sal)); background: linear-gradient(transparent, rgba(0, 0, 0, 0.9)); transition: opacity 0.2s; }
+#player.immersive .panel > * { max-width: none; }
+#player.immersive .np h2 { font-size: 16px; -webkit-line-clamp: 1; }
+#player.immersive .np p, #player.immersive .queue, #player.immersive .opts { display: none; }
+#player.immersive .seekrow { margin-top: 6px; }
+#player.immersive .transport { justify-content: center; gap: 22px; margin-top: 0; }
+#player.immersive .transport .ib { width: 44px; height: 44px; }
+#player.immersive #p-play { width: 52px; height: 52px; }
+#player.immersive #p-play .ic { width: 24px; height: 24px; }
+#player.immersive.chrome-hidden .panel, #player.immersive.chrome-hidden .stage-top { opacity: 0; pointer-events: none; }
+#player.immersive #p-full { color: var(--acc); }
+
+/* 縦持ちのまま横長の動画を全画面にするときは、プレーヤーごと90度回す（画面の向きロック中でも横向きで見られる）。
+   回転後は、端末の上端（カメラ側）が左、下端が右になる。 */
+@media (orientation: portrait) {
+  body.player-open #player.immersive.rot { inset: 0 auto auto 100vw; width: 100dvh; height: 100vw; transform-origin: top left; transform: rotate(90deg); transition: none; }
+  #player.immersive.rot .stage-top { padding: calc(8px + var(--sar)) calc(12px + var(--sab)) 8px calc(12px + var(--sat)); }
+  #player.immersive.rot .panel { padding: 48px calc(24px + var(--sab)) calc(14px + var(--sal)) calc(24px + var(--sat)); }
+}
+
 /* ---------- シート ---------- */
 #scrim { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.6); opacity: 0; pointer-events: none; transition: opacity 0.25s; }
 #scrim.open { opacity: 1; pointer-events: auto; }

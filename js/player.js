@@ -18,6 +18,7 @@ const S = {
   next: null, // 次の曲を先読みした {id, url}
   mode: 'video', // 'video' | 'audio'
   auto: false, // バックグラウンド移行で自動的に音声へ切り替えた状態か
+  orientLocked: false, // 全画面で端末の向きを横に固定しているか
   handoffFailed: false, // その切り替えで音声の再生開始をOSに拒否されたか
   intent: false, // ユーザーが「再生中」にしたいか（OSによる一時停止と区別する）
   repeat: 'off', // 'off' | 'all' | 'one'
@@ -209,7 +210,6 @@ export async function stop() {
   if (!S.id && !S.url) return;
   savePosition(true);
   S.token++;
-  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   for (const m of [video, audio]) { m.pause(); m.removeAttribute('src'); m.load(); }
   if (S.url) URL.revokeObjectURL(S.url);
   clearNext();
@@ -217,6 +217,7 @@ export async function stop() {
   if ('mediaSession' in navigator) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none'; }
   updateUI();
   emit('track', null);
+  // 全画面中なら先に全画面を抜ける（その処理の中で続けてプレーヤーも閉じる）
   if (S.open) goBack();
 }
 
@@ -318,7 +319,7 @@ for (const m of [video, audio]) {
   }));
   m.addEventListener('play', active(updateUI));
   m.addEventListener('pause', active(() => { updateUI(); savePosition(true); }));
-  m.addEventListener('loadedmetadata', active(() => { updateProgress(); positionState(); }));
+  m.addEventListener('loadedmetadata', active(() => { updateUI(); updateProgress(); positionState(); }));
   m.addEventListener('ratechange', active(positionState));
   m.addEventListener('seeked', active(positionState));
   m.addEventListener('ended', active(() => {
@@ -403,6 +404,8 @@ function updateUI() {
     img.hidden = !thumb;
   }
 
+  root.classList.toggle('rot', wideVideo());
+  syncOrientation();
   $('#o-audio').classList.toggle('on', S.mode === 'audio');
   $('#o-speed').classList.toggle('on', S.rate !== 1);
   $('#o-speed span').textContent = `${S.rate.toFixed(S.rate % 1 && (S.rate * 10) % 1 ? 2 : 1)}×`;
@@ -466,7 +469,7 @@ export function expand() {
   pushBack(() => {
     S.open = false;
     document.body.classList.remove('player-open');
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    root.classList.remove('immersive', 'chrome-hidden');
     emit('player-closed');
   });
 }
@@ -474,12 +477,30 @@ export function expand() {
 /* ---------- 横向き時のコントロール表示 ---------- */
 
 const landscape = window.matchMedia('(orientation: landscape) and (max-height: 560px)');
+const portrait = window.matchMedia('(orientation: portrait)');
+// コントロールを映像に重ねる表示（横持ち、または全画面）か
+const overlay = () => landscape.matches || root.classList.contains('immersive');
+// 再生中の動画が横長か（音声のみのときは回転させない）
+// 再生中の実際の寸法が分かればそれを優先し、読み込み前は取り込み時に記録した寸法を使う
+const wideVideo = () => {
+  const v = now();
+  if (!v || S.mode !== 'video') return false;
+  return (video.videoWidth || v.width) > (video.videoHeight || v.height);
+};
+// 全画面で、プレーヤーを90度回して表示している状態か
+const rotated = () => root.classList.contains('immersive') && root.classList.contains('rot') && portrait.matches;
+// 要素の左端→右端を 0〜1 としたときのポインター位置（回転表示中は画面の縦方向が要素の横方向になる）
+function along(e, node) {
+  const r = node.getBoundingClientRect();
+  const f = rotated() ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width;
+  return Math.min(1, Math.max(0, f));
+}
 let chromeTimer;
 function showChrome() {
   root.classList.remove('chrome-hidden');
   clearTimeout(chromeTimer);
   chromeTimer = setTimeout(() => {
-    if (landscape.matches && !el().paused && !S.scrub) root.classList.add('chrome-hidden');
+    if (overlay() && !el().paused && !S.scrub) root.classList.add('chrome-hidden');
   }, 3500);
 }
 root.addEventListener('pointerdown', () => { if (!root.classList.contains('chrome-hidden')) showChrome(); }, true);
@@ -491,8 +512,7 @@ let tapTimer;
 let lastTap = 0;
 stage.addEventListener('click', (e) => {
   if (e.target.closest('button')) return;
-  const rect = stage.getBoundingClientRect();
-  const x = (e.clientX - rect.left) / rect.width;
+  const x = along(e, stage);
   const t = Date.now();
   if (t - lastTap < 280) {
     clearTimeout(tapTimer);
@@ -504,7 +524,7 @@ stage.addEventListener('click', (e) => {
   }
   lastTap = t;
   tapTimer = setTimeout(() => {
-    if (landscape.matches) {
+    if (overlay()) {
       if (root.classList.contains('chrome-hidden')) showChrome();
       else root.classList.add('chrome-hidden');
     } else toggle();
@@ -512,10 +532,7 @@ stage.addEventListener('click', (e) => {
 });
 
 // シークバー
-const ratioAt = (e) => {
-  const r = seek.getBoundingClientRect();
-  return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
-};
+const ratioAt = (e) => along(e, seek);
 seek.addEventListener('pointerdown', (e) => {
   if (!el().duration) return;
   seek.setPointerCapture(e.pointerId);
@@ -552,7 +569,11 @@ $('#p-prev').addEventListener('click', prev);
 $('#p-next').addEventListener('click', () => next());
 $('#p-back').addEventListener('click', () => seekBy(-10));
 $('#p-fwd').addEventListener('click', () => seekBy(10));
-$('#p-min').addEventListener('click', () => { if (S.open) goBack(); });
+// 全画面中の「閉じる」は、まず全画面を抜ける
+$('#p-min').addEventListener('click', () => {
+  if (isFullscreen()) exitFullscreen();
+  else if (S.open) goBack();
+});
 $('#mini-open').addEventListener('click', expand);
 $('#mini-play').addEventListener('click', toggle);
 $('#mini-close').addEventListener('click', stop);
@@ -636,23 +657,69 @@ $('#p-pip').addEventListener('click', async () => {
   }
 });
 
-// 全画面。iPhoneは <video> のネイティブ全画面を使う。
-// ページ全体を全画面にするので、速度やタイマーのシートも全画面のまま手前に表示できる
-$('#p-full').addEventListener('click', async () => {
-  if (document.fullscreenElement) return document.exitFullscreen();
+/* ---------- 全画面 ----------
+   映像を画面いっぱいに広げ、コントロールを重ねて表示する。
+   横長の動画を縦持ちで見るときは、プレーヤーごと90度回して表示するので、
+   端末の「画面の向きをロック」がオンでも横向きの全画面になる。
+   Androidなどでは、あわせてブラウザの全画面（ステータスバー非表示）にも入る。
+   全画面は「戻る」1回ぶんの履歴として扱い、戻る操作ではプレーヤーを閉じずに全画面だけを抜ける。 */
+export const isFullscreen = () => root.classList.contains('immersive');
+
+// ブラウザの全画面中だけ、横長の動画なら端末を横向きに固定する（縦長の動画や音声のみに変わったら解除）
+function syncOrientation() {
+  const want = isFullscreen() && !!document.fullscreenElement && wideVideo();
+  if (want === S.orientLocked) return;
+  S.orientLocked = want;
+  try {
+    if (want) screen.orientation?.lock?.('landscape')?.catch?.(() => {});
+    else screen.orientation?.unlock?.();
+  } catch { /* 向きの固定に対応していない環境 */ }
+}
+
+function cancelTap() {
+  clearTimeout(tapTimer);
+  lastTap = 0;
+}
+
+function leaveFullscreen() {
+  cancelTap();
+  // 回転を解く瞬間にスライド用のアニメーションが働いて斜めに回らないよう、1フレームだけ止める
+  root.style.transition = 'none';
+  root.classList.remove('immersive', 'chrome-hidden');
+  requestAnimationFrame(() => requestAnimationFrame(() => { root.style.transition = ''; }));
+  syncOrientation();
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  if (!S.id && S.open) goBack(); // 再生終了にともなう解除なら、続けてプレーヤーも閉じる
+}
+
+async function enterFullscreen() {
+  if (!S.id || !S.open || isFullscreen()) return;
+  cancelTap();
+  // 先にアプリ内の全画面表示へ切り替える（ブラウザの全画面が使えない・遅い環境でもすぐ反応する）
+  root.classList.add('immersive');
+  showChrome();
+  pushBack(leaveFullscreen);
   const page = document.documentElement;
-  if (page.requestFullscreen) {
-    try {
-      await page.requestFullscreen();
-      if (video.videoWidth > video.videoHeight) await screen.orientation?.lock?.('landscape').catch(() => {});
-      return;
-    } catch { /* ネイティブ全画面にフォールバック */ }
+  if (!document.fullscreenEnabled || !page.requestFullscreen || document.fullscreenElement) return;
+  try {
+    await page.requestFullscreen();
+  } catch {
+    return; // ブラウザの全画面に入れなくても、アプリ内の全画面表示はそのまま使える
   }
-  if (S.mode === 'video' && video.webkitEnterFullscreen) video.webkitEnterFullscreen();
-  else toast('この画面では全画面にできません');
-});
+  // 要求が通るまでの間に全画面をやめていたら、ブラウザ側も元に戻す
+  if (!isFullscreen()) document.exitFullscreen().catch(() => {});
+  else syncOrientation();
+}
+
+function exitFullscreen() {
+  if (isFullscreen()) goBack();
+}
+
+$('#p-full').addEventListener('click', () => (isFullscreen() ? exitFullscreen() : enterFullscreen()));
 document.addEventListener('fullscreenchange', () => {
-  if (!document.fullscreenElement) screen.orientation?.unlock?.();
+  if (document.fullscreenElement) return;
+  syncOrientation();
+  exitFullscreen(); // 端末の操作でブラウザの全画面を抜けた場合は、アプリ内の全画面も解除する
 });
 
 /* ---------- ライブラリ側の変更への追従 ---------- */
