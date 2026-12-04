@@ -10,7 +10,11 @@ import {
 } from './ui.js';
 import * as P from './player.js';
 
+// 設定画面に表示する版。公開した更新が端末に届いたかを見分けるために使う
+const VERSION = '1.3';
+
 const ui = {
+  busy: false, // 取り込み中か（この間は自動更新のための再読み込みをしない）
   tab: 'library',
   folder: 'all', // 'all' | 'none' | フォルダID
   query: '',
@@ -196,13 +200,16 @@ const openImport = () => $('#file-input').click();
 async function runImport(task) {
   toast('取り込み中…', { sticky: true });
   let r;
+  ui.busy = true;
   try {
     r = await task((i, n, name) => toast(`取り込み中… ${i} / ${n}`, { sticky: true, sub: name }));
   } catch (e) {
+    ui.busy = false;
     if (e.name === 'AbortError') return toast('キャンセルしました');
     console.error(e);
     return toast('取り込めませんでした');
   }
+  ui.busy = false;
   if (r.empty) return toast('動画が見つかりませんでした');
   const notes = [];
   if (r.dup) notes.push(`${r.dup}本は取り込み済み`);
@@ -442,6 +449,7 @@ async function settingsSheet() {
         ? `<div class="set"><span><b>ホーム画面に追加</b><small>Safariの共有メニューから「ホーム画面に追加」を選ぶと、アプリとして全画面で使えます。ホーム画面版はSafariとは別の保存領域を使うため、Safariで取り込んだ動画は引き継がれません（Safari側には残ります）。追加したアイコンから開いて取り込んでください。</small></span></div>`
         : '') +
       `<div class="set"><span><b>対応形式</b><small>MP4・MOV・M4Vなど、このブラウザが再生できる形式に対応します。MKVやAVIは再生できない場合があります。</small></span></div>` +
+      `<div class="set"><span><b>バージョン</b><small>KURA ${VERSION}</small></span></div>` +
       `<div class="sh-actions"><button class="btn primary" data-close>閉じる</button></div>`;
     $('#set-bg', el).addEventListener('change', (e) => {
       state.settings.bgAudio = e.target.checked;
@@ -698,5 +706,19 @@ init()
   });
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const sw = navigator.serviceWorker;
+  // 新しい版が有効になったら、再生中・取り込み中でなければ読み込み直して画面にも反映する
+  const hadController = !!sw.controller;
+  let reloaded = false;
+  sw.addEventListener('controllerchange', () => {
+    if (!hadController || reloaded || P.current() || ui.busy) return;
+    reloaded = true;
+    location.reload();
+  });
+  sw.register('sw.js', { updateViaCache: 'none' })
+    .then((reg) => {
+      // 開いたまま・戻ってきたときにも更新を確認する
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    })
+    .catch(() => {});
 }

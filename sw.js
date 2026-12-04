@@ -1,6 +1,6 @@
 // オフラインでも起動できるようにアプリ本体をキャッシュする。動画はここを通らない（IndexedDBから直接再生）。
 const PREFIX = 'kura-shell-';
-const CACHE = `${PREFIX}v2`;
+const CACHE = `${PREFIX}v3`;
 const SHELL = [
   './',
   'index.html',
@@ -18,7 +18,9 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // ブラウザのHTTPキャッシュ（配信元の指定で10分間有効）を使わず、必ず最新のファイルを取り込む
+  const fresh = SHELL.map((u) => new Request(u, { cache: 'reload' }));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(fresh)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -51,8 +53,10 @@ self.addEventListener('fetch', (e) => {
   }
 
   // アプリ本体はネットワーク優先（更新をすぐ反映）。つながらない・サーバーエラーのときは保存済みのものを使う
+  // no-cache: 毎回サーバーに更新を問い合わせる。これが無いとHTTPキャッシュの古いファイルが返り、
+  // 公開した更新がしばらく反映されない（HTMLだけ新しくJSが古い、といった食い違いも起きる）
   e.respondWith(
-    fetch(req)
+    fetch(req.url, { cache: 'no-cache' })
       .then((res) => {
         if (res.ok) return store(res);
         return res.status >= 500 ? cached().then((hit) => hit || res) : res;
